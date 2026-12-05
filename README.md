@@ -1,0 +1,59 @@
+# Chart Maker
+
+Turns a drum MIDI into a ready-to-play **Clone Hero Pro Drums** song folder:
+`notes.chart`, `song.ini`, and optionally the song audio, a drum stem and album art.
+
+Got drum sheet music instead of a MIDI? Export a MIDI from MuseScore, Guitar Pro,
+Sibelius or Finale first. It's usually one menu option.
+
+## What it does
+
+- **Maps General MIDI drums to Pro Drums.** Kick, snare → red, hi-hat → yellow cymbal,
+  toms → yellow/blue/green, and ride/crash on green/blue (switchable).
+- **Builds all four difficulties.** Hard, Medium and Easy are made by snapping to a
+  coarser grid, thinning fast kick/snare runs, and dropping hi-hats stacked on snares.
+- **Adds drum fills and star power.** About one fill every 4 bars (roughly Harmonix
+  density), only where the next bar has a note to land on, plus star power phrases.
+- **Handles intros the safe way.** Type when the drums start in the audio and it
+  shifts the chart by whole bars. It never writes the deprecated `delay` tag or `song_length`.
+- **Validates before writing.** Every block must have ascending ticks; a single
+  out-of-order line makes Clone Hero silently drop the song. If validation
+  fails, nothing is written.
+- **Converts audio.** `.ogg` is copied; mp3/wav/flac are converted to `.ogg` if
+  [ffmpeg](https://ffmpeg.org) is installed.
+
+## Using it
+
+1. Pick the drum MIDI. The title and artist are filled from a `Artist - Title.mid` file name.
+2. Check the song details and your charter name (remembered next time).
+3. Enter when the drums start in the audio (seconds); the intro shift in bars is calculated.
+4. Optionally pick the song audio, a drum stem and album art.
+5. Pick your Clone Hero `Songs` folder once, then **Create song folder**.
+6. In Clone Hero, rescan songs.
+
+## Download
+
+Every push builds `ChartMaker.exe` on Windows with GitHub Actions: open the
+**Actions** tab, pick the latest green run, and download **ChartMaker** under Artifacts.
+
+Or build it yourself on Windows with `build_exe.bat`, or run from source:
+
+```
+pip install mido
+python chartmaker_gui.py
+```
+
+## Command line
+
+```
+python chartmaker_core.py song.mid --out "Songs/Artist - Title" \
+    --name "Title" --artist "Artist" --charter "Nagy" --ride green --shift-bars 12 \
+    --song-audio song.mp3 --drums-audio drums.wav --album-art cover.png
+```
+
+## Notes
+
+- The chart uses a single kick pedal (no 2x kick).
+- MIDI notes outside the General MIDI drum map (claps, cowbell, etc.) are skipped and listed as a warning.
+- After converting stems with UVR5, don't leave `.wav` files in the song folder.
+  The game loads them alongside the `.ogg` files. Chart Maker warns if it finds any.
