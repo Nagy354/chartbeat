@@ -1,5 +1,7 @@
 # Chartbeat
 
+*Built December 2026*
+
 Turns a drum MIDI into a ready-to-play **Clone Hero Pro Drums** song folder:
 `notes.chart`, `song.ini`, and optionally the song audio, a drum stem and album art.
 
