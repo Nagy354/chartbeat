@@ -17,9 +17,9 @@ jobs:
         run: python -m pip install -r requirements.txt pytest
       - name: Tests (converter + GUI smoke test)
         run: python -m pytest -v
-      - name: Build ChartMaker.exe
-        run: python -m PyInstaller --onefile --windowed --name ChartMaker chartmaker_gui.py
+      - name: Build Chartbeat.exe
+        run: python -m PyInstaller --onefile --windowed --name Chartbeat chartbeat_gui.py
       - uses: actions/upload-artifact@v4
         with:
-          name: ChartMaker
-          path: dist/ChartMaker.exe
+          name: Chartbeat
+          path: dist/Chartbeat.exe

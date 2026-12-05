@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import chartmaker_core as core
+import chartbeat_core as core
 from make_test_midi import make
 
 

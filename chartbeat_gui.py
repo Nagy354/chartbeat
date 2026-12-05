@@ -1,7 +1,7 @@
 """
-Chart Maker - GUI front end.
+Chartbeat - GUI front end.
 
-Run with `python chartmaker_gui.py`, or build a portable Windows .exe with build_exe.bat.
+Run with `python chartbeat_gui.py`, or build a portable Windows .exe with build_exe.bat.
 """
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-import chartmaker_core as core
+import chartbeat_core as core
 
-APP_TITLE = "Chart Maker - Drum MIDI to Clone Hero"
-CONFIG_NAME = "chartmaker_config.json"
+APP_TITLE = "Chartbeat - Drum MIDI to Clone Hero"
+CONFIG_NAME = "chartbeat_config.json"
 DEFAULT_SONGS = Path.home() / "Documents" / "Clone Hero" / "Songs"
 
 

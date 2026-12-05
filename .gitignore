@@ -3,4 +3,4 @@ __pycache__/
 build/
 dist/
 *.spec
-chartmaker_config.json
+chartbeat_config.json

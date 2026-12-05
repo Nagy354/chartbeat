@@ -1,4 +1,4 @@
-# Chart Maker
+# Chartbeat
 
 Turns a drum MIDI into a ready-to-play **Clone Hero Pro Drums** song folder:
 `notes.chart`, `song.ini`, and optionally the song audio, a drum stem and album art.
@@ -33,20 +33,20 @@ Sibelius or Finale first. It's usually one menu option.
 
 ## Download
 
-Every push builds `ChartMaker.exe` on Windows with GitHub Actions: open the
-**Actions** tab, pick the latest green run, and download **ChartMaker** under Artifacts.
+Every push builds `Chartbeat.exe` on Windows with GitHub Actions: open the
+**Actions** tab, pick the latest green run, and download **Chartbeat** under Artifacts.
 
 Or build it yourself on Windows with `build_exe.bat`, or run from source:
 
 ```
 pip install mido
-python chartmaker_gui.py
+python chartbeat_gui.py
 ```
 
 ## Command line
 
 ```
-python chartmaker_core.py song.mid --out "Songs/Artist - Title" \
+python chartbeat_core.py song.mid --out "Songs/Artist - Title" \
     --name "Title" --artist "Artist" --charter "Nagy" --ride green --shift-bars 12 \
     --song-audio song.mp3 --drums-audio drums.wav --album-art cover.png
 ```
@@ -56,4 +56,4 @@ python chartmaker_core.py song.mid --out "Songs/Artist - Title" \
 - The chart uses a single kick pedal (no 2x kick).
 - MIDI notes outside the General MIDI drum map (claps, cowbell, etc.) are skipped and listed as a warning.
 - After converting stems with UVR5, don't leave `.wav` files in the song folder.
-  The game loads them alongside the `.ogg` files. Chart Maker warns if it finds any.
+  The game loads them alongside the `.ogg` files. Chartbeat warns if it finds any.

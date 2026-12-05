@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pytest
 
 tk = pytest.importorskip("tkinter")
-import chartmaker_gui as gui
+import chartbeat_gui as gui
 from make_test_midi import make
 
 

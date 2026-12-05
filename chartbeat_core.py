@@ -1,9 +1,9 @@
 """
-Chart Maker core: drum MIDI -> Clone Hero Pro Drums song folder.
+Chartbeat core: drum MIDI -> Clone Hero Pro Drums song folder.
 
 No GUI imports here, so it can be tested headlessly and used from the command line:
 
-    python chartmaker_core.py song.mid --out "Songs/Artist - Title" \
+    python chartbeat_core.py song.mid --out "Songs/Artist - Title" \
         --name "Title" --artist "Artist" --charter "Nagy" --ride green --shift-bars 12
 
 Rules this encodes (each one cost real debugging time):
