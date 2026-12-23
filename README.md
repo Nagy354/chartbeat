@@ -35,8 +35,11 @@ Sibelius or Finale first. It's usually one menu option.
 
 ## Download
 
-Every push builds `Chartbeat.exe` on Windows with GitHub Actions: open the
-**Actions** tab, pick the latest green run, and download **Chartbeat** under Artifacts.
+Get `Chartbeat.exe` from the [Releases page](https://github.com/Nagy354/chartbeat/releases).
+It's one file with nothing to install. Windows may warn about an unknown publisher because
+the file isn't signed: choose **More info → Run anyway**.
+
+GitHub Actions tests and builds it on Windows on every push.
 
 Or build it yourself on Windows with `build_exe.bat`, or run from source:
 
