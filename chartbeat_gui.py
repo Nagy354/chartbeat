@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import tkinter as tk
@@ -16,24 +17,26 @@ from tkinter import filedialog, ttk
 
 import chartbeat_core as core
 from ui_assets import LOGO
-from ui_theme import Theme, enable_dpi_awareness, mix
+from ui_theme import Theme, enable_dpi_awareness, segment
 
 APP_TITLE = "Chartbeat - Drum MIDI to Clone Hero"
 CONFIG_NAME = "chartbeat_config.json"
 DEFAULT_SONGS = Path.home() / "Documents" / "Clone Hero" / "Songs"
 
-# Same family as Kitbeat (https://nagy354.github.io/kitbeat/)
+# A page of drum sheet music. The noteheads use the pad colours, darkened a little for white paper.
 PALETTE = {
-    "bg": "#0e1014", "card": "#161920", "field": "#0b0d11", "line": "#262b36",
-    "text": "#e7e9ef", "dim": "#8b92a4", "accent": "#ff5a36", "on_accent": "#220a04",
-    "ok": "#3ccf8e", "warn": "#f0b94a", "err": "#ff7b6b",
+    "bg": "#ffffff", "text": "#111111", "dim": "#5c5c5c", "line": "#8a8a8a",
+    "accent": "#c7301b", "on_accent": "#ffffff", "ok": "#1d7a35", "warn": "#9a5a00", "err": "#c7301b",
 }
-LANES = (core.RED, core.YEL, core.BLU, core.GRN)
-GEMS = {core.RED: "#f0433a", core.YEL: "#ffd23f", core.BLU: "#3f8cff", core.GRN: "#3ad07a"}
-LANE_H, BEAT_W, HEAD_H = 21, 54, 18         # chart preview, design pixels
-NO_MIDI = "Pick a drum MIDI to see its chart here"
-LEGEND = "Orange lines are kicks, round notes are cymbals, square notes are drums."
-EMPTY_LOG = "A summary of the chart shows up here."
+FONTS = ("Times New Roman", "Liberation Serif", "DejaVu Serif")
+PADS = {core.KICK: "#ec6a12", core.RED: "#d8251c", core.YEL: "#e5a900", core.BLU: "#1f66d6", core.GRN: "#1c9a46"}
+# Where each drum sits on the staff: 0 is the bottom line, 8 the top line
+STEPS = {(core.KICK, False): 1, (core.GRN, False): 3, (core.RED, False): 5, (core.BLU, False): 6,
+         (core.YEL, False): 7, "ride": 8, (core.YEL, True): 9, "crash": 11}
+GAP, STAFF_TOP, BEAT_W, STAFF_H = 11, 56, 58, 124       # design pixels
+NO_MIDI = "Click here to choose a drum MIDI"
+LEGEND = "Crosses are cymbals, round notes are drums. The colours are the pads you hit."
+EMPTY_LOG = "What went into the song folder is listed here."
 
 
 def app_dir() -> Path:
@@ -61,7 +64,7 @@ class App(tk.Tk):
         super().__init__()
         self.withdraw()                     # show it once it's fully drawn
         self.title(APP_TITLE)
-        self.ui = Theme(self, PALETTE, LOGO, size=(860, 810), smallest=(780, 700))
+        self.ui = Theme(self, PALETTE, FONTS, LOGO, size=(900, 740), smallest=(800, 650))
 
         # The worker thread never touches widgets; it posts messages here.
         self._queue: "queue.Queue[tuple]" = queue.Queue()
@@ -92,8 +95,8 @@ class App(tk.Tk):
 
         self.intro_var.trace_add("write", lambda *_: self._update_shift_from_intro())
         self.ride_var.trace_add("write", lambda *_: self._draw_chart())
-        drum = lambda lane, radius: self.ui.rounded(14, radius, GEMS[lane], PALETTE["field"])
-        self._gems = {(lane, cymbal): drum(lane, 7 if cymbal else 3.5) for lane in LANES for cymbal in (True, False)}
+        self._heads = {(lane, cymbal): self._notehead(PADS[lane], cymbal)
+                       for lane in PADS for cymbal in (True, False)}
         self._build()
         self.after(100, self._drain_queue)
         self.deiconify()
@@ -101,112 +104,104 @@ class App(tk.Tk):
     # ------------------------------------------------------------------ UI
     def _build(self) -> None:
         ui, s = self.ui, self.ui.s
-        page = ttk.Frame(self, padding=(s(22), s(14), s(22), s(16)))
+        page = tk.Frame(self, bg=PALETTE["bg"], padx=s(34), pady=s(20))
         page.pack(fill="both", expand=True)
-        gap = s(11)
 
-        # header: same wordmark style as Kitbeat
-        head = ttk.Frame(page)
-        head.pack(fill="x", pady=(0, s(12)))
-        tk.Label(head, image=ui.logo(48), bg=PALETTE["bg"], bd=0).pack(side="left", padx=(0, s(14)))
-        words = ttk.Frame(head)
-        words.pack(side="left")
-        name = ttk.Frame(words)
-        name.pack(anchor="w")
-        ttk.Label(name, text="Chart", style="Title.TLabel").pack(side="left")
-        ttk.Label(name, text="beat", style="Title.TLabel", foreground=PALETTE["accent"]).pack(side="left")
-        ttk.Label(words, text="Turns a drum MIDI into a Clone Hero Pro Drums song",
-                  style="Dim.TLabel").pack(anchor="w")
+        # The top of a score: tempo on the left, title in the middle, artist on the right
+        head = ui.frame(page, fill="x")
+        head.columnconfigure((0, 2), weight=1, uniform="side")
+        head.columnconfigure(1, weight=2)
+        self.name_entry = ui.line(head, self.name_var, 22, 31, justify="center")
+        self.name_entry.grid(row=0, column=1, sticky="ew")
+        ui.label(head, "Title", 14, "dim", "italic").grid(row=1, column=1)
+        self.artist_entry = ui.line(head, self.artist_var, 12, 17, justify="right")
+        self.artist_entry.grid(row=2, column=2, sticky="ew")
+        ui.label(head, "Artist", 14, "dim", "italic").grid(row=3, column=2, sticky="e")
+        tempo = ui.frame(head)
+        tempo.grid(row=2, column=0, rowspan=2, sticky="w")
+        quarter = ui.shape(s(13), s(23), (lambda x, y: self._oval(x, y, s(5.5), s(18), s(5)), PALETTE["text"]),
+                           (lambda x, y: segment(x, y, s(9.6), s(2), s(9.6), s(17)) - s(.8), PALETTE["text"]))
+        self.tempo_mark = tk.Label(tempo, image=quarter, bg=PALETTE["bg"], bd=0)
+        self.bpm = ui.label(tempo, "", 18, "text", "bold")
+        self.bpm.pack(side="left", padx=(s(4), 0))
 
-        # drum MIDI, with a preview of the Expert chart
-        src, box = ui.card(page, "Drum MIDI")
-        src.pack(fill="x", pady=(0, gap))
-        box.columnconfigure(0, weight=1)
-        self.midi_entry = ttk.Entry(box, textvariable=self.midi_var)
-        self.midi_entry.grid(row=0, column=0, sticky="ew")
-        ttk.Button(box, text="Browse…", command=self._browse_midi).grid(row=0, column=1, padx=(s(8), 0))
-        self.chart = tk.Canvas(box, height=s(HEAD_H + LANE_H * 4), bg=PALETTE["field"], bd=0,
-                               highlightthickness=0, xscrollincrement=1)
-        self.chart.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(s(9), 0))
-        self.chart_bar = ttk.Scrollbar(box, orient="horizontal", command=self.chart.xview)
+        # The drum part
+        self.chart = tk.Canvas(page, height=s(STAFF_H), bg=PALETTE["bg"], bd=0, highlightthickness=0, xscrollincrement=1)
+        self.chart.pack(fill="x", pady=(s(4), 0))
+        self.chart_bar = ttk.Scrollbar(page, orient="horizontal", command=self.chart.xview)
         self.chart.configure(xscrollcommand=self._chart_moved)
-        self.chart_bar.grid(row=2, column=0, columnspan=2, sticky="ew")
+        self.chart_bar.pack(fill="x")
         self.chart.bind("<Configure>", self._chart_resized)
         self.chart.bind("<Button-1>", self._chart_press)
         self.chart.bind("<B1-Motion>", lambda e: self.chart.scan_dragto(e.x, 0, gain=1))
         self.chart.bind("<MouseWheel>", lambda e: self.chart.xview_scroll(-e.delta, "units"))
-        ttk.Label(box, textvariable=self.tempo_info, style="Dim.In.TLabel").grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=(s(4), 0))
+        ui.label(page, self.tempo_info, 14, "dim", "italic").pack(anchor="w", pady=(s(5), s(12)))
 
-        # song details | chart options
-        two = ttk.Frame(page)
-        two.pack(fill="x", pady=(0, gap))
+        def write(parent, row, column, text, var, width=10, command=None, hint=""):
+            """A name, a line to write on, and a button or a few words after it."""
+            ui.label(parent, text).grid(row=row, column=column, sticky="w", pady=s(5), padx=(0, s(10)))
+            field = ui.line(parent, var, width)
+            field.grid(row=row, column=column + 1, sticky="w" if hint else "ew", columnspan=1 if command or hint else 2)
+            if command:
+                ui.button(parent, "Choose…", command).grid(row=row, column=column + 2, padx=(s(10), 0))
+            elif hint:
+                ui.label(parent, hint, 14, "dim", "italic").grid(row=row, column=column + 2, sticky="w", padx=(s(8), 0))
+            return field
+
+        midi = ui.frame(page, fill="x")
+        midi.columnconfigure(1, weight=1)
+        self.midi_entry = write(midi, 0, 0, "Drum MIDI", self.midi_var, command=self._browse_midi)
+
+        two = ui.frame(page, fill="x", pady=(s(8), 0))
         two.columnconfigure((0, 1), weight=1, uniform="half")
-        row = s(3)
+        left, right = ui.frame(two), ui.frame(two)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, s(22)))
+        right.grid(row=0, column=1, sticky="nsew", padx=(s(22), 0))
+        left.columnconfigure(1, weight=1)
+        for r, (text, var) in enumerate((("Album", self.album_var), ("Year", self.year_var),
+                                         ("Genre", self.genre_var), ("Charter", self.charter_var))):
+            write(left, r, 0, text, var)
 
-        def label(parent, r, text, column=0):
-            ttk.Label(parent, text=text, style="In.TLabel").grid(
-                row=r, column=column, sticky="w", padx=(0 if column == 0 else s(14), s(10)))
+        right.columnconfigure(2, weight=1)
+        ui.label(right, "Ride on").grid(row=0, column=0, sticky="w", pady=s(5), padx=(0, s(10)))
+        ride = ui.frame(right)
+        ride.grid(row=0, column=1, columnspan=2, sticky="w")
+        for colour in ("green", "blue"):
+            ttk.Radiobutton(ride, text=colour, value=colour, variable=self.ride_var).pack(side="left", padx=(0, s(12)))
+        ui.label(ride, "crash goes on the other", 14, "dim", "italic").pack(side="left")
+        write(right, 1, 0, "Drums start at", self.intro_var, 6, hint="seconds into the audio")
+        write(right, 2, 0, "Intro shift", self.shift_var, 6, hint="bars, worked out from the start")
+        write(right, 3, 0, "Drum fill every", self.fill_var, 6, hint="bars")
 
-        song, form = ui.card(two, "Song")
-        song.grid(row=0, column=0, sticky="nsew", padx=(0, gap // 2))
-        form.columnconfigure((1, 3), weight=1)
-        self.name_entry = ttk.Entry(form, textvariable=self.name_var)
-        self.artist_entry = ttk.Entry(form, textvariable=self.artist_var)
-        for r, (text, entry) in enumerate((("Title", self.name_entry), ("Artist", self.artist_entry))):
-            label(form, r, text)
-            entry.grid(row=r, column=1, columnspan=3, sticky="ew", pady=row)
-        for r, column, text, var in ((2, 0, "Album", self.album_var), (2, 2, "Year", self.year_var),
-                                     (3, 0, "Genre", self.genre_var), (3, 2, "Charter", self.charter_var)):
-            label(form, r, text, column)
-            ttk.Entry(form, textvariable=var, width=8).grid(row=r, column=column + 1, sticky="ew", pady=row)
+        files = ui.frame(page, fill="x", pady=(s(8), 0))
+        files.columnconfigure((0, 1), weight=1, uniform="half")
+        left, right = ui.frame(files), ui.frame(files)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, s(22)))
+        right.grid(row=0, column=1, sticky="nsew", padx=(s(22), 0))
+        left.columnconfigure(1, weight=1)
+        right.columnconfigure(1, weight=1)
+        audio, image = (lambda v: lambda: self._browse_file(v, "audio")), (lambda v: lambda: self._browse_file(v, "image"))
+        write(left, 0, 0, "Song audio", self.song_audio_var, command=audio(self.song_audio_var))
+        write(left, 1, 0, "Drum stem", self.drums_audio_var, command=audio(self.drums_audio_var))
+        write(right, 0, 0, "Album art", self.art_var, command=image(self.art_var))
+        self.songs_entry = write(right, 1, 0, "Songs folder", self.songs_dir_var, command=self._browse_songs_dir)
 
-        opts, form = ui.card(two, "Chart")
-        opts.grid(row=0, column=1, sticky="nsew", padx=(gap - gap // 2, 0))
-        form.columnconfigure(2, weight=1)
-        label(form, 0, "Ride on")
-        ride = ttk.Frame(form, style="In.TFrame")
-        ride.grid(row=0, column=1, columnspan=2, sticky="w", pady=row)
-        for text, value in (("Green", "green"), ("Blue", "blue")):
-            ttk.Radiobutton(ride, text=text, value=value, variable=self.ride_var,
-                            style="In.TRadiobutton").pack(side="left")
-        ttk.Label(ride, text="crash on the other", style="Dim.In.TLabel").pack(side="left")
-        for r, (text, var, hint) in enumerate((
-                ("Drums start at", self.intro_var, "seconds into the audio"),
-                ("Intro shift", self.shift_var, "bars, worked out from the start"),
-                ("Drum fill every", self.fill_var, "bars")), start=1):
-            label(form, r, text)
-            ttk.Entry(form, textvariable=var, width=6).grid(row=r, column=1, sticky="w", pady=row)
-            ttk.Label(form, text=hint, style="Dim.In.TLabel").grid(row=r, column=2, sticky="w", padx=(s(9), 0))
-
-        # files
-        out, form = ui.card(page, "Files", "Audio and art are optional")
-        out.pack(fill="x", pady=(0, gap))
-        form.columnconfigure((1, 4), weight=1, uniform="file")
-        self.songs_entry = ttk.Entry(form, textvariable=self.songs_dir_var)
-        for i, (text, var, command) in enumerate((
-                ("Song audio", self.song_audio_var, lambda: self._browse_file(self.song_audio_var, "audio")),
-                ("Drum stem", self.drums_audio_var, lambda: self._browse_file(self.drums_audio_var, "audio")),
-                ("Album art", self.art_var, lambda: self._browse_file(self.art_var, "image")),
-                ("Songs folder", self.songs_dir_var, self._browse_songs_dir))):
-            r, c = divmod(i, 2)
-            label(form, r, text, c * 3)
-            entry = self.songs_entry if var is self.songs_dir_var else ttk.Entry(form, textvariable=var)
-            entry.grid(row=r, column=c * 3 + 1, sticky="ew", pady=row)
-            ttk.Button(form, text="Browse…", command=command).grid(row=r, column=c * 3 + 2, padx=(s(8), 0))
-
-        # action
-        act = ttk.Frame(page)
-        act.pack(fill="x", pady=(0, gap))
-        self.make_btn = ttk.Button(act, text="Create song folder", style="Accent.TButton", command=self._start)
+        # The end of the piece: a final barline, then what happened
+        act = ui.frame(page, fill="x", pady=(s(16), s(12)))
+        end = tk.Canvas(act, width=s(12), height=s(44), bg=PALETTE["bg"], bd=0, highlightthickness=0)
+        end.create_rectangle(0, 0, s(1.5), s(44), fill=PALETTE["text"], width=0)
+        end.create_rectangle(s(6), 0, s(12), s(44), fill=PALETTE["text"], width=0)
+        end.pack(side="right", padx=(s(14), 0))
+        self.make_btn = ui.button(act, "Create song folder", self._start, main=True)
         self.make_btn.pack(side="right")
-        self.status = ttk.Label(act, textvariable=self.status_var, style="Dim.TLabel")
+        self.status = ui.label(act, self.status_var, 17)
         self.status.pack(side="left")
 
-        self.log = ui.log(page, EMPTY_LOG, height=4)
-        self._set_status("Pick a drum MIDI to start.")
+        self.log = ui.log(page, EMPTY_LOG, height=3)
+        self.log.configure(tabs=(s(118), s(204), s(326)))
+        self._set_status("Choose a drum MIDI to start.")
 
-    def _set_status(self, text: str, colour: str = "dim") -> None:
+    def _set_status(self, text: str, colour: str = "text") -> None:
         self.status_var.set(text)
         self.status.configure(foreground=PALETTE[colour])
 
@@ -226,52 +221,99 @@ class App(tk.Tk):
         else:
             self._browse_midi()
 
+    @staticmethod
+    def _oval(x, y, cx, cy, r) -> float:
+        """Roughly the distance to a slightly tilted notehead."""
+        dx, dy = x - cx, y - cy
+        u, v = dx * .93 - dy * .36, dx * .36 + dy * .93
+        return ((u / 1.12) ** 2 + (v / .80) ** 2) ** .5 - r
+
+    def _notehead(self, colour: str, cymbal: bool) -> tk.PhotoImage:
+        n = self.ui.s(15)
+        m, a, w = n / 2, n * .27, n * .075
+        cross = lambda x, y: min(segment(x, y, m - a, m - a, m + a, m + a), segment(x, y, m - a, m + a, m + a, m - a)) - w
+        return self.ui.shape(n, n, (cross if cymbal else lambda x, y: self._oval(x, y, m, m, n * .36), colour))
+
     def _draw_chart(self) -> None:
-        """The Expert chart on its side: time runs left to right, kicks are the
-        orange lines, cymbals are round and drums are square."""
-        c, ui, s = self.chart, self.ui, self.ui.s
+        """The Expert chart as a drum part, one staff from start to finish."""
+        c, ui, s, ink = self.chart, self.ui, self.ui.s, PALETTE["text"]
         c.delete("all")
-        width, top, lane = max(c.winfo_width(), 10), s(HEAD_H), s(LANE_H)
-        bottom = top + lane * 4
-        grid = PALETTE["line"]
+        width, gap = max(c.winfo_width(), 10), s(GAP)
+        top = s(STAFF_TOP)
+        y_of = lambda step: top + round((8 - step) * gap / 2)
+        thin, thick = s(1), s(5)
+        beats = self._midi[2] if self._midi else 4
+
+        # percussion clef and time signature
+        for x in (10, 18):
+            c.create_rectangle(s(x), y_of(6), s(x) + s(4), y_of(2), fill=ink, width=0)
+        for number, step in ((beats, 6), (4, 2)):
+            c.create_text(s(42), y_of(step), text=number, font=ui.font(GAP * 2.65, "bold"), fill=ink)
+
         if not self._midi:
-            for i in range(5):
-                c.create_line(0, top + i * lane, width, top + i * lane, fill=grid)
-            words = c.create_text(width // 2, top + lane * 2, text=NO_MIDI, font=ui.font(13), fill=PALETTE["dim"])
-            x1, y1, x2, y2 = c.bbox(words)
-            c.create_rectangle(x1 - s(10), y1, x2 + s(10), y2, fill=PALETTE["field"], width=0)
-            c.tag_raise(words)
-            c.configure(scrollregion=(0, 0, width, bottom), cursor="hand2")
+            words = c.create_text(width // 2, y_of(4), text=NO_MIDI, font=ui.font(19, "italic"), fill=ink)
+            x1, _, x2, _ = c.bbox(words)
+            for step in range(0, 9, 2):
+                for ends in ((0, x1 - s(12)), (x2 + s(12), width)):
+                    c.create_line(ends[0], y_of(step), ends[1], y_of(step), fill=ink, width=thin)
+            c.configure(scrollregion=(0, 0, width, s(STAFF_H)), cursor="hand2")
             return
 
         res, events, beats = self._midi
-        notes, _ = core.to_lanes(events, core.build_map(self.ride_var.get()))
-        beat_w, left = s(BEAT_W), s(16)
-        x_of = lambda tick: left + tick * beat_w / res
-        total = int(max(notes, default=0) // res) + 1
-        total += -total % beats
-        end = max(width, int(x_of(total * res)) + left)
-        for b in range(total + 1):
-            is_bar, x = b % beats == 0, x_of(b * res)
-            c.create_line(x, top - (s(5) if is_bar else 0), x, bottom,
-                          fill=mix(grid, PALETTE["text"], .25) if is_bar else grid)
-            if is_bar and b < total:
-                c.create_text(x + s(5), top - s(9), text=str(b // beats + 1), anchor="w",
-                              font=ui.font(11), fill=PALETTE["dim"])
-        for i in range(5):
-            c.create_line(0, top + i * lane, end, top + i * lane, fill=grid)
+        ride = self.ride_var.get()
+        notes, _ = core.to_lanes(events, core.build_map(ride))
+        beat_w, pad, left = s(BEAT_W), s(16), s(62)
+        bar_w = beat_w * beats + pad
+        x_of = lambda tick: left + (tick // (res * beats)) * bar_w + pad + (tick % (res * beats)) * beat_w / res
+        bars = max(notes, default=0) // (res * beats) + 1
+        end = left + bars * bar_w
         self._drawn_width = end
-        half = s(2)
-        for tick, lanes in notes.items():
-            if core.KICK in lanes:
-                x = x_of(tick)
-                c.create_rectangle(x - half, top + 1, x + half, bottom, fill=PALETTE["accent"], width=0)
-        for tick, lanes in notes.items():
-            for row, lane_id in enumerate(LANES):
-                if lane_id in lanes:
-                    c.create_image(x_of(tick), top + lane * row + lane // 2,
-                                   image=self._gems[lane_id, lanes[lane_id] is not None])
-        c.configure(scrollregion=(0, 0, end, bottom), cursor="fleur" if end > width else "")
+        for step in range(0, 9, 2):
+            c.create_line(0, y_of(step), end, y_of(step), fill=ink, width=thin)
+
+        cymbals = {core.GRN: "ride" if ride == "green" else "crash", core.BLU: "crash" if ride == "green" else "ride"}
+        beat_notes: dict[int, list] = {}                # beat number -> [(tick, x, lowest y)]
+        for tick, lanes in sorted(notes.items()):
+            x, ys = x_of(tick), []
+            for lane, flag in lanes.items():
+                cymbal = flag is not None and lane in core.CYM_FLAG
+                y = y_of(STEPS[cymbals[lane]] if cymbal and lane in cymbals else STEPS[lane, cymbal])
+                ys.append(y)
+                if y < y_of(9):                         # the crash sits above its own little line
+                    c.create_line(x - s(9), y_of(10), x + s(9), y_of(10), fill=ink, width=thin)
+                c.create_image(x, y, image=self._heads[lane, cymbal])
+            beat_notes.setdefault(int(tick // res), []).append((tick, x, max(ys)))
+
+        beam, stem = y_of(11) - s(24), s(5)
+        for group in beat_notes.values():
+            for _tick, x, y in group:
+                c.create_line(x + stem, y - s(2), x + stem, beam, fill=ink, width=thin)
+            if len(group) > 1:
+                c.create_rectangle(group[0][1] + stem, beam, group[-1][1] + stem + thin, beam + s(4), fill=ink, width=0)
+            after = [t for t, _, _ in group[1:]] + [(group[0][0] // res + 1) * res]
+            short = [(nxt - t) / res < .3 for (t, _, _), nxt in zip(group, after)]
+            for i, (_tick, x, _y) in enumerate(group):  # second beam for sixteenths and shorter
+                if not short[i] or len(group) == 1:
+                    continue
+                x2 = group[i + 1][1] if i + 1 < len(group) else None
+                if x2 is None and short[i - 1]:
+                    continue
+                x1, x2 = (x, x2) if x2 is not None else (x - s(8), x)
+                c.create_rectangle(x1 + stem, beam + s(7), x2 + stem + thin, beam + s(11), fill=ink, width=0)
+
+        for bar in range(bars):
+            x = left + bar * bar_w
+            if bar:
+                c.create_line(x, y_of(8), x, y_of(0), fill=ink, width=thin)
+            c.create_text(x + (pad if not bar else 0), y_of(0) + s(13), text=str(bar + 1), font=ui.font(13, "italic"),
+                          fill=PALETTE["dim"])
+            played = [b for b in range(beats) if bar * beats + b in beat_notes]
+            if not played:                              # a whole bar's rest hangs from the fourth line
+                mid = x + (bar_w + pad) // 2
+                c.create_rectangle(mid - s(7), y_of(6), mid + s(7), y_of(5), fill=ink, width=0)
+        c.create_line(end - s(9), y_of(8), end - s(9), y_of(0), fill=ink, width=thin)
+        c.create_rectangle(end - thick, y_of(8), end, y_of(0) + thin, fill=ink, width=0)
+        c.configure(scrollregion=(0, 0, end, s(STAFF_H)), cursor="fleur" if end > width else "")
 
     # --------------------------------------------------------------- events
     def _browse_midi(self) -> None:
@@ -288,16 +330,18 @@ class App(tk.Tk):
         except Exception as exc:  # noqa: BLE001
             self._summary = self._midi = None
             self.tempo_info.set(LEGEND)
+            self._show_tempo("")
             self._set_status(f"Could not read that MIDI: {exc}", "err")
             self._draw_chart()
             return
         self._midi = (res, events, self._summary["beats_per_bar"])
         self.chart.xview_moveto(0)
         self._draw_chart()
-        self._set_status("Check the song details, then create the folder.")
+        self._set_status("Check the details, then create the folder.")
         s = self._summary
-        self.tempo_info.set(f"{s['bpm']:.2f} BPM, {s['beats_per_bar']}/4, one bar = "
-                            f"{s['bar_seconds']:.3f} s, {self._count(s['tempo_changes'] - 1, 'tempo change')}")
+        self._show_tempo(f"= {round(s['bpm'], 2):g}")
+        self.tempo_info.set(f"{s['bpm']:.2f} BPM, {self._count(s['tempo_changes'] - 1, 'tempo change')}, one bar is "
+                            f"{s['bar_seconds']:.3f} seconds. {LEGEND}")
         if not self.name_var.get():
             stem = Path(path).stem.replace("_", " ")
             if " - " in stem:
@@ -307,6 +351,13 @@ class App(tk.Tk):
             else:
                 self.name_var.set(stem)
         self._update_shift_from_intro()
+
+    def _show_tempo(self, text: str) -> None:
+        self.bpm.configure(text=text)
+        if text:
+            self.tempo_mark.pack(side="left", before=self.bpm)
+        else:
+            self.tempo_mark.pack_forget()
 
     @staticmethod
     def _count(n: int, noun: str) -> str:
@@ -342,7 +393,7 @@ class App(tk.Tk):
             while True:
                 kind, *args = self._queue.get_nowait()
                 if kind == "log":
-                    line = args[0]
+                    line = re.sub(r"(?<=\S) {2,}", "\t", args[0])      # columns, whatever the font
                     tag = ("warn" if line.startswith("WARNING") else
                            "err" if line.startswith(("ERROR", "FAILED")) else
                            "ok" if line.lstrip().startswith(("Done", "Wrote", "Copied")) else "")

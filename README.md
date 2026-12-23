@@ -8,14 +8,15 @@ Turns a drum MIDI into a ready-to-play **Clone Hero Pro Drums** song folder:
 Got drum sheet music instead of a MIDI? Export a MIDI from MuseScore, Guitar Pro,
 Sibelius or Finale first. It's usually one menu option.
 
-![Chartbeat with a drum MIDI loaded and its chart shown as colored notes](assets/screenshot.png)
+![The window is a page of drum sheet music: title in the middle, tempo on the left, artist on the right, and the drum part with colored noteheads](assets/screenshot.png)
 
 ## What it does
 
-- **Shows the chart before you create it.** Pick a MIDI and scroll through the Expert chart: orange
-  lines are kicks, round notes are cymbals, square notes are drums.
-- **Maps General MIDI drums to Pro Drums.** Kick, snare → red, hi-hat → yellow cymbal,
-  toms → yellow/blue/green, and ride/crash on green/blue (switchable).
+- **Shows the chart before you create it.** The window is a page of sheet music. Pick a MIDI and the
+  Expert chart appears as a drum part you can scroll: crosses are cymbals, round notes are drums,
+  and each notehead has the color of the pad you hit. Write the title and artist straight onto the page.
+- **Maps General MIDI drums to Pro Drums.** The snare goes to red, the hi-hat to
+  the yellow cymbal, toms to yellow, blue and green, and ride and crash to green and blue (switchable).
 - **Builds all four difficulties.** Hard, Medium and Easy are made by snapping to a
   coarser grid, thinning fast kick/snare runs, and dropping hi-hats stacked on snares.
 - **Adds drum fills and star power.** About one fill every 4 bars (roughly Harmonix
@@ -41,7 +42,7 @@ Sibelius or Finale first. It's usually one menu option.
 
 Get `Chartbeat.exe` from the [Releases page](https://github.com/Nagy354/chartbeat/releases).
 It's one file with nothing to install. Windows may warn about an unknown publisher because
-the file isn't signed: choose **More info → Run anyway**.
+the file isn't signed: choose **More info**, then **Run anyway**.
 
 GitHub Actions tests and builds it on Windows on every push.
 
