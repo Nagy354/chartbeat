@@ -23,8 +23,9 @@ Sibelius or Finale first. It's usually one menu option.
   density), only where the next bar has a note to land on, plus star power phrases.
 - **Follows the time signature.** 6/8, 7/8 and songs that change partway keep the right bars, both in the
   preview and in the chart.
-- **Handles intros the safe way.** Type when the drums start in the audio and it
-  shifts the chart by whole bars. It never writes the deprecated `delay` tag or `song_length`.
+- **Handles intros the safe way.** Type when the first drum is heard in the audio. The chart moves by
+  whole bars, and the silent bars get their own tempo so that drum lands on that exact moment.
+  It never writes the deprecated `delay` tag or `song_length`.
 - **Validates before writing.** Every block must have ascending ticks; a single
   out-of-order line makes Clone Hero silently drop the song. If validation
   fails, nothing is written.
@@ -35,7 +36,7 @@ Sibelius or Finale first. It's usually one menu option.
 
 1. Pick the drum MIDI. The title and artist are filled from a `Artist - Title.mid` file name.
 2. Check the song details and your charter name (remembered next time).
-3. Enter when the drums start in the audio (seconds); the intro shift in bars is calculated.
+3. Enter when the first drum is heard in the audio (in seconds). The bars to add are worked out for you.
 4. Optionally pick the song audio, a drum stem and album art.
 5. Pick your Clone Hero `Songs` folder once, then **Create song folder**.
 6. In Clone Hero, rescan songs.
@@ -59,7 +60,7 @@ python chartbeat_gui.py
 
 ```
 python chartbeat_core.py song.mid --out "Songs/Artist - Title" \
-    --name "Title" --artist "Artist" --charter "Nagy" --ride green --shift-bars 12 \
+    --name "Title" --artist "Artist" --charter "Nagy" --ride green --starts-at 20.571 \
     --song-audio song.mp3 --drums-audio drums.wav --album-art cover.png
 ```
 

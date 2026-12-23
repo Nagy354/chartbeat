@@ -104,6 +104,40 @@ def test_bars_follow_signature_changes(tmp_path):
     assert fills and all(f - bars[core.bar_at(bars, f)].start == bars[core.bar_at(bars, f)].length // 2 for f in fills)
 
 
+def first_drum_heard(text, res=480):
+    """Play the chart's own tempo markers up to its first Expert note."""
+    tempos = [(int(l.split("=")[0]), int(l.split("B")[1]) / 1000) for l in block(text, "SyncTrack").splitlines() if " B " in l]
+    note = next(l for l in block(text, "ExpertDrums").splitlines() if " N " in l)
+    return core.seconds_at(int(note.split("=")[0]), tempos, res)
+
+
+@pytest.mark.parametrize("starts_at", [0.31, 2.0, 6.2, 9.87, 20.571, 63.4])
+def test_first_drum_lands_on_time(midi, starts_at):
+    bars = core.intro_bars(starts_at, core.midi_summary(midi))
+    r = core.make_chart(midi, core.SongInfo(), shift_bars=bars, starts_at=starts_at)
+    assert r.ok and abs(first_drum_heard(r.text) - starts_at) < .005
+    assert ticks(r.text, "ExpertDrums", 0)[0] == bars * 1920        # still whole bars
+
+
+def test_no_extra_tempo_when_the_bars_already_fit(midi):
+    fits = core.make_chart(midi, core.SongInfo(), shift_bars=12, starts_at=20.571).text
+    assert fits == core.make_chart(midi, core.SongInfo(), shift_bars=12).text
+
+
+def test_midi_with_its_own_intro(tmp_path):
+    make_grid(tmp_path / "s.mid", [(4, 4, 8)])                      # 120 BPM, drums from the first beat
+    import mido
+    mf = mido.MidiFile(tmp_path / "s.mid")
+    next(m for m in mf.tracks[0] if m.type == "note_on").time += 4 * 1920     # now four bars (8 s) of rest first
+    mf.save(tmp_path / "late.mid")
+    s = core.midi_summary(tmp_path / "late.mid")
+    assert s["first_drum"] == 8.0 and core.intro_bars(8.0, s) == 0
+    r = core.make_chart(tmp_path / "late.mid", core.SongInfo(), shift_bars=core.intro_bars(11.3, s), starts_at=11.3)
+    assert abs(first_drum_heard(r.text) - 11.3) < .005
+    early = core.make_chart(tmp_path / "late.mid", core.SongInfo(), starts_at=3.0)
+    assert any("longer intro" in w for w in early.warnings)
+
+
 def test_song_folder_and_ini(midi, tmp_path):
     out = tmp_path / "Songs" / "Test Artist - Test Song"
     r = core.build_song_folder(midi, out, core.SongInfo("Test Song", "Test Artist", charter="Nagy"))

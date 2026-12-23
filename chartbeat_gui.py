@@ -380,8 +380,7 @@ class App(tk.Tk):
             seconds = float(self.intro_var.get().replace(",", "."))
         except ValueError:
             return
-        bars = core.bars_for_intro(seconds, self._summary["bpm"], self._summary["beats_per_bar"])
-        self.shift_var.set(str(bars))
+        self.shift_var.set(str(core.intro_bars(seconds, self._summary) if seconds else 0))
 
     def _browse_file(self, var, kind) -> None:
         types = ([("Audio", "*.ogg *.mp3 *.wav *.flac *.m4a *.opus")] if kind == "audio"
@@ -426,6 +425,10 @@ class App(tk.Tk):
             return "Choose a drum MIDI file."
         if not self.name_var.get().strip() or not self.artist_var.get().strip():
             return "Enter the song title and artist."
+        try:
+            float(self.intro_var.get().replace(",", ".") or 0)
+        except ValueError:
+            return "Drums start at must be a number of seconds."
         for label, var in (("Intro shift", self.shift_var), ("Fill every", self.fill_var)):
             if not var.get().strip().isdigit():
                 return f"{label} must be a whole number."
@@ -446,7 +449,7 @@ class App(tk.Tk):
             self._set_status(error, "err")
             field = (self.midi_entry if "MIDI" in error else self.songs_entry if "Songs folder" in error
                      else self.artist_entry if self.name_var.get().strip() else self.name_entry)
-            if "File not found" not in error and "whole number" not in error and "at least" not in error:
+            if "File not found" not in error and "number" not in error and "at least" not in error:
                 field.focus_set()
             return
         save_config({"charter": self.charter_var.get(), "ride": self.ride_var.get(),
@@ -466,6 +469,7 @@ class App(tk.Tk):
                                   text(self.genre_var), text(self.year_var), text(self.charter_var)),
             "ride": self.ride_var.get(),
             "shift": int(self.shift_var.get()),
+            "starts_at": float(self.intro_var.get().replace(",", ".") or 0) or None,
             "fill": int(self.fill_var.get()),
             "songs_dir": Path(text(self.songs_dir_var)),
             "song_audio": text(self.song_audio_var) or None,
@@ -480,7 +484,7 @@ class App(tk.Tk):
             folder = form["songs_dir"] / core.safe_folder_name(f"{info.artist} - {info.name}")
             result = core.build_song_folder(
                 form["midi"], folder, info, form["ride"], form["shift"], form["fill"],
-                form["song_audio"], form["drums_audio"], form["art"])
+                form["song_audio"], form["drums_audio"], form["art"], form["starts_at"])
             for line in filter(None, result.report):
                 self._log(line)
             for w in result.warnings:

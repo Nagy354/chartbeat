@@ -39,6 +39,8 @@ def test_gui(tmp_path, monkeypatch):
     assert "whole number" in app.status_var.get() and app._worker is None
     app.fill_var.set("4")
 
+    app.intro_var.set("soon")
+    assert "seconds" in (app.validate_inputs() or "")
     app.intro_var.set("20.571")
     assert app.shift_var.get() == "12"
 
