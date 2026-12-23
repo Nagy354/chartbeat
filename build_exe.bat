@@ -8,7 +8,7 @@ if errorlevel 1 (
     exit /b 1
 )
 python -m pip install -r requirements.txt || (echo [ERROR] pip install failed & pause & exit /b 1)
-python -m PyInstaller --onefile --windowed --name Chartbeat chartbeat_gui.py || (echo [ERROR] build failed & pause & exit /b 1)
+python -m PyInstaller --onefile --windowed --icon assets/icon.ico --name Chartbeat chartbeat_gui.py || (echo [ERROR] build failed & pause & exit /b 1)
 echo.
 echo Done! Chartbeat.exe is in the "dist" folder.
 pause

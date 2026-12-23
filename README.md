@@ -1,4 +1,4 @@
-# Chartbeat
+# <img src="assets/logo.png" width="40" align="top" alt=""> Chartbeat
 
 *Built December 2026*
 
@@ -8,8 +8,12 @@ Turns a drum MIDI into a ready-to-play **Clone Hero Pro Drums** song folder:
 Got drum sheet music instead of a MIDI? Export a MIDI from MuseScore, Guitar Pro,
 Sibelius or Finale first. It's usually one menu option.
 
+![Chartbeat with a drum MIDI loaded and its chart shown as colored notes](assets/screenshot.png)
+
 ## What it does
 
+- **Shows the chart before you create it.** Pick a MIDI and scroll through the Expert chart: orange
+  lines are kicks, round notes are cymbals, square notes are drums.
 - **Maps General MIDI drums to Pro Drums.** Kick, snare → red, hi-hat → yellow cymbal,
   toms → yellow/blue/green, and ride/crash on green/blue (switchable).
 - **Builds all four difficulties.** Hard, Medium and Easy are made by snapping to a

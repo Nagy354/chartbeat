@@ -21,11 +21,28 @@ jobs:
       - name: Tests (converter + GUI smoke test)
         run: python -m pytest -v
       - name: Build Chartbeat.exe
-        run: python -m PyInstaller --onefile --windowed --name Chartbeat chartbeat_gui.py
+        run: python -m PyInstaller --onefile --windowed --icon assets/icon.ico --name Chartbeat chartbeat_gui.py
+      - name: Open the finished .exe and take a picture of it
+        shell: pwsh
+        run: |
+          $app = Start-Process dist/Chartbeat.exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($app.HasExited) { throw "Chartbeat.exe closed by itself (exit code $($app.ExitCode))" }
+          $window = Get-Process Chartbeat | Where-Object MainWindowTitle | Select-Object -First 1
+          if (-not $window) { throw "Chartbeat.exe did not open a window" }
+          Write-Host "Window: $($window.MainWindowTitle)"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD/dist/window.png")
+          Get-Process Chartbeat | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         with:
           name: Chartbeat
-          path: dist/Chartbeat.exe
+          path: |
+            dist/Chartbeat.exe
+            dist/window.png
 
       # Pushing a version tag (e.g. v1.1.0) publishes the tested .exe as a release
       - name: Publish release
