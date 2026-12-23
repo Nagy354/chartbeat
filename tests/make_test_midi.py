@@ -27,3 +27,26 @@ def make(path, bpm=140, bars=16, res=480):
         tr.append(mido.Message("note_off", channel=9, note=note, velocity=0, time=0))
         t = tick
     mf.save(path)
+
+
+def make_grid(path, signatures, res=480, bpm=120):
+    """A kick on beat one of every bar and hi-hats on every eighth. `signatures` lists
+    (beats, unit, bars). Returns the tick where each bar starts."""
+    mf = mido.MidiFile(ticks_per_beat=res)
+    tr = mido.MidiTrack(); mf.tracks.append(tr)
+    tr.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm), time=0))
+    events, starts, t = [], [], 0
+    for beats, unit, bars in signatures:
+        events.append((t, mido.MetaMessage("time_signature", numerator=beats, denominator=unit)))
+        for _ in range(bars):
+            starts.append(t)
+            length = res * 4 * beats // unit
+            events += [(t, mido.Message("note_on", channel=9, note=36, velocity=100))]
+            events += [(t + i, mido.Message("note_on", channel=9, note=42, velocity=100)) for i in range(0, length, res // 2)]
+            t += length
+    last = 0
+    for tick, message in sorted(events, key=lambda e: (e[0], e[1].type != "time_signature")):
+        tr.append(message.copy(time=tick - last))
+        last = tick
+    mf.save(path)
+    return starts

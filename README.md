@@ -21,6 +21,8 @@ Sibelius or Finale first. It's usually one menu option.
   coarser grid, thinning fast kick/snare runs, and dropping hi-hats stacked on snares.
 - **Adds drum fills and star power.** About one fill every 4 bars (roughly Harmonix
   density), only where the next bar has a note to land on, plus star power phrases.
+- **Follows the time signature.** 6/8, 7/8 and songs that change partway keep the right bars, both in the
+  preview and in the chart.
 - **Handles intros the safe way.** Type when the drums start in the audio and it
   shifts the chart by whole bars. It never writes the deprecated `delay` tag or `song_length`.
 - **Validates before writing.** Every block must have ascending ticks; a single

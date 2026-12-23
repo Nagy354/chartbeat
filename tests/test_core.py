@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chartbeat_core as core
-from make_test_midi import make
+from make_test_midi import make, make_grid
 
 
 @pytest.fixture
@@ -74,6 +74,34 @@ def test_unmapped_notes_warn(midi):
 def test_bars_for_intro():
     assert core.bars_for_intro(20.571, 140) == 12
     assert core.bars_for_intro(0, 120) == 0
+
+
+def ticks(text, name, lane):
+    return [int(l.split("=")[0]) for l in block(text, name).strip().splitlines() if f"N {lane} 0" in l]
+
+
+def test_six_eight(tmp_path):
+    starts = make_grid(tmp_path / "s.mid", [(6, 8, 12)])
+    assert starts[1] == 3 * 480                         # a 6/8 bar is three quarters long, not six
+    r = core.make_chart(tmp_path / "s.mid", core.SongInfo(), shift_bars=2)
+    assert "0 = TS 6 3" in block(r.text, "SyncTrack") and r.ok
+    assert ticks(r.text, "ExpertDrums", 0)[0] == 2 * starts[1]
+    assert set(ticks(r.text, "MediumDrums", 2)) <= {2 * starts[1] + n * 720 for n in range(24)}  # the two felt beats
+    s = core.midi_summary(tmp_path / "s.mid")
+    assert s["signature"] == (6, 8) and s["bar_seconds"] == 1.5
+
+
+def test_bars_follow_signature_changes(tmp_path):
+    starts = make_grid(tmp_path / "s.mid", [(4, 4, 3), (7, 8, 4), (2, 4, 1), (4, 4, 8)])
+    res, events, _tempos, sigs = core.read_midi(tmp_path / "s.mid")
+    bars = core.bar_list(sigs, res, max(events))
+    assert [b.start for b in bars[:len(starts)]] == starts
+    r = core.make_chart(tmp_path / "s.mid", core.SongInfo())
+    sync = block(r.text, "SyncTrack")
+    assert f"{starts[3]} = TS 7 3" in sync and f"{starts[7]} = TS 2\n" in sync + "\n" and r.ok
+    assert set(starts) & set(ticks(r.text, "EasyDrums", 0)) >= {starts[0], starts[3], starts[8]}  # beat one survives
+    fills = [int(l.split("=")[0]) for l in block(r.text, "ExpertDrums").splitlines() if "S 64" in l]
+    assert fills and all(f - bars[core.bar_at(bars, f)].start == bars[core.bar_at(bars, f)].length // 2 for f in fills)
 
 
 def test_song_folder_and_ini(midi, tmp_path):

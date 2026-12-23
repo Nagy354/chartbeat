@@ -71,7 +71,7 @@ class App(tk.Tk):
         self._worker: threading.Thread | None = None
         self._summary: dict | None = None
         self._drawn_width = 0
-        self._midi: tuple | None = None     # (resolution, events, beats per bar) for the preview
+        self._midi: tuple | None = None     # (resolution, events, time signatures) for the preview
 
         cfg = load_config()
         self.midi_var = tk.StringVar()
@@ -242,13 +242,15 @@ class App(tk.Tk):
         top = s(STAFF_TOP)
         y_of = lambda step: top + round((8 - step) * gap / 2)
         thin, thick = s(1), s(5)
-        beats = self._midi[2] if self._midi else 4
+
+        def signature(x, beats, unit):
+            for number, step in ((beats, 6), (unit, 2)):
+                c.create_text(x, y_of(step), text=number, font=ui.font(GAP * 2.65, "bold"), fill=ink)
 
         # percussion clef and time signature
         for x in (10, 18):
             c.create_rectangle(s(x), y_of(6), s(x) + s(4), y_of(2), fill=ink, width=0)
-        for number, step in ((beats, 6), (4, 2)):
-            c.create_text(s(42), y_of(step), text=number, font=ui.font(GAP * 2.65, "bold"), fill=ink)
+        signature(s(42), *(self._midi[2][0][1:] if self._midi else (4, 4)))
 
         if not self._midi:
             words = c.create_text(width // 2, y_of(4), text=NO_MIDI, font=ui.font(19, "italic"), fill=ink)
@@ -259,22 +261,29 @@ class App(tk.Tk):
             c.configure(scrollregion=(0, 0, width, s(STAFF_H)), cursor="hand2")
             return
 
-        res, events, beats = self._midi
+        res, events, sigs = self._midi
         ride = self.ride_var.get()
         notes, _ = core.to_lanes(events, core.build_map(ride))
+        bars = core.bar_list(sigs, res, max(notes, default=0))[:-1] or core.bar_list(sigs, res, 0)[:1]
         beat_w, pad, left = s(BEAT_W), s(16), s(62)
-        bar_w = beat_w * beats + pad
-        x_of = lambda tick: left + (tick // (res * beats)) * bar_w + pad + (tick % (res * beats)) * beat_w / res
-        bars = max(notes, default=0) // (res * beats) + 1
-        end = left + bars * bar_w
+        edges, room = [left], []                        # where each bar starts, and the space before its notes
+        for i, bar in enumerate(bars):
+            changed = i and (bar.beats, bar.unit) != (bars[i - 1].beats, bars[i - 1].unit)
+            room.append(pad + (s(32) if changed else 0))
+            if changed:
+                signature(edges[i] + s(22), bar.beats, bar.unit)
+            edges.append(edges[i] + room[i] + round(bar.length * beat_w / res))
+        end = edges[-1]
         self._drawn_width = end
         for step in range(0, 9, 2):
             c.create_line(0, y_of(step), end, y_of(step), fill=ink, width=thin)
 
         cymbals = {core.GRN: "ride" if ride == "green" else "crash", core.BLU: "crash" if ride == "green" else "ride"}
-        beat_notes: dict[int, list] = {}                # beat number -> [(tick, x, lowest y)]
+        beat_notes: dict[tuple, list] = {}              # (bar, beat) -> [(tick, x, lowest y)]
         for tick, lanes in sorted(notes.items()):
-            x, ys = x_of(tick), []
+            n = core.bar_at(bars, tick)
+            inside = tick - bars[n].start
+            x, ys = edges[n] + room[n] + round(inside * beat_w / res), []
             for lane, flag in lanes.items():
                 cymbal = flag is not None and lane in core.CYM_FLAG
                 y = y_of(STEPS[cymbals[lane]] if cymbal and lane in cymbals else STEPS[lane, cymbal])
@@ -282,15 +291,16 @@ class App(tk.Tk):
                 if y < y_of(9):                         # the crash sits above its own little line
                     c.create_line(x - s(9), y_of(10), x + s(9), y_of(10), fill=ink, width=thin)
                 c.create_image(x, y, image=self._heads[lane, cymbal])
-            beat_notes.setdefault(int(tick // res), []).append((tick, x, max(ys)))
+            beat_notes.setdefault((n, inside // bars[n].pulse), []).append((tick, x, max(ys)))
 
         beam, stem = y_of(11) - s(24), s(5)
-        for group in beat_notes.values():
+        for (n, beat), group in beat_notes.items():
             for _tick, x, y in group:
                 c.create_line(x + stem, y - s(2), x + stem, beam, fill=ink, width=thin)
             if len(group) > 1:
                 c.create_rectangle(group[0][1] + stem, beam, group[-1][1] + stem + thin, beam + s(4), fill=ink, width=0)
-            after = [t for t, _, _ in group[1:]] + [(group[0][0] // res + 1) * res]
+            bar = bars[n]
+            after = [t for t, _, _ in group[1:]] + [bar.start + min(bar.length, (beat + 1) * bar.pulse)]
             short = [(nxt - t) / res < .3 for (t, _, _), nxt in zip(group, after)]
             for i, (_tick, x, _y) in enumerate(group):  # second beam for sixteenths and shorter
                 if not short[i] or len(group) == 1:
@@ -301,15 +311,15 @@ class App(tk.Tk):
                 x1, x2 = (x, x2) if x2 is not None else (x - s(8), x)
                 c.create_rectangle(x1 + stem, beam + s(7), x2 + stem + thin, beam + s(11), fill=ink, width=0)
 
-        for bar in range(bars):
-            x = left + bar * bar_w
-            if bar:
+        played = {n for n, _ in beat_notes}
+        for n in range(len(bars)):
+            x = edges[n]
+            if n:
                 c.create_line(x, y_of(8), x, y_of(0), fill=ink, width=thin)
-            c.create_text(x + (pad if not bar else 0), y_of(0) + s(13), text=str(bar + 1), font=ui.font(13, "italic"),
+            c.create_text(x + (0 if n else pad), y_of(0) + s(13), text=str(n + 1), font=ui.font(13, "italic"),
                           fill=PALETTE["dim"])
-            played = [b for b in range(beats) if bar * beats + b in beat_notes]
-            if not played:                              # a whole bar's rest hangs from the fourth line
-                mid = x + (bar_w + pad) // 2
+            if n not in played:                         # a whole bar's rest hangs from the fourth line
+                mid = (x + room[n] + edges[n + 1]) // 2
                 c.create_rectangle(mid - s(7), y_of(6), mid + s(7), y_of(5), fill=ink, width=0)
         c.create_line(end - s(9), y_of(8), end - s(9), y_of(0), fill=ink, width=thin)
         c.create_rectangle(end - thick, y_of(8), end, y_of(0) + thin, fill=ink, width=0)
@@ -326,7 +336,7 @@ class App(tk.Tk):
     def load_midi(self, path: str) -> None:
         try:
             self._summary = core.midi_summary(path)
-            res, events, _tempos, _sigs = core.read_midi(path)
+            res, events, _tempos, sigs = core.read_midi(path)
         except Exception as exc:  # noqa: BLE001
             self._summary = self._midi = None
             self.tempo_info.set(LEGEND)
@@ -334,7 +344,7 @@ class App(tk.Tk):
             self._set_status(f"Could not read that MIDI: {exc}", "err")
             self._draw_chart()
             return
-        self._midi = (res, events, self._summary["beats_per_bar"])
+        self._midi = (res, events, sigs)
         self.chart.xview_moveto(0)
         self._draw_chart()
         self._set_status("Check the details, then create the folder.")

@@ -14,6 +14,7 @@ Rules this encodes (each one cost real debugging time):
   * Never write the song.ini `delay` tag (deprecated, breaks stem alignment).
     Intros are handled by shifting the chart by whole bars instead.
   * Never write `song_length`; the game reads it from the audio.
+  * `TS 6` means 6/4. The lower number goes in as a power of two: 6/8 is `TS 6 3`.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -62,7 +64,7 @@ def read_midi(path):
     import mido
     mf = mido.MidiFile(str(path))
     res = mf.ticks_per_beat
-    events, tempos, sigs = defaultdict(set), [], []
+    events, tempos, sigs = defaultdict(set), [], {}
     for track in mf.tracks:
         t = 0
         for msg in track:
@@ -70,14 +72,42 @@ def read_midi(path):
             if msg.type == "set_tempo":
                 tempos.append((t, 60_000_000 / msg.tempo))
             elif msg.type == "time_signature":
-                sigs.append((t, msg.numerator))
+                sigs[t] = (msg.numerator, msg.denominator)
             elif msg.type == "note_on" and msg.velocity > 0:
                 events[t].add(msg.note)
     if not tempos:
         tempos = [(0, 120.0)]
-    if not sigs:
-        sigs = [(0, 4)]
-    return res, events, sorted(set(tempos)), sorted(set(sigs))
+    sigs.setdefault(0, (4, 4))
+    return res, events, sorted(set(tempos)), [(t, *sigs[t]) for t in sorted(sigs)]
+
+
+@dataclass(frozen=True)
+class Bar:
+    start: int
+    length: int
+    beats: int          # 6/8 is 6 beats...
+    unit: int           # ...of an eighth
+    pulse: int          # ticks from one felt beat to the next: a dotted quarter in 6/8, a quarter in 4/4
+
+
+def bar_list(sigs, res, last) -> list[Bar]:
+    """Every bar up to the one after tick `last`, following changes of time signature."""
+    bars, t, i = [], 0, 0
+    while not bars or bars[-1].start <= last:
+        while i + 1 < len(sigs) and sigs[i + 1][0] <= t:
+            i += 1
+        _, beats, unit = sigs[i]
+        length = max(1, res * 4 * beats // unit)
+        if i + 1 < len(sigs):               # a change in the middle of a bar starts a new one
+            length = min(length, sigs[i + 1][0] - t)
+        bars.append(Bar(t, length, beats, unit, res * 3 // 2 if unit == 8 and beats in (6, 9, 12) else res))
+        t += length
+    return bars
+
+
+def bar_at(bars, tick) -> int:
+    """Index of the bar that holds a tick."""
+    return bisect_right(bars, tick, key=lambda b: b.start) - 1
 
 
 def to_lanes(events, notemap):
@@ -109,47 +139,47 @@ def thin(ticks, gap):
     return set(kept)
 
 
-def reduce_chart(src, grid, hat_grid, kick_gap, snare_gap, unstack_hat):
+def reduce_chart(src, bars, grid, hat_grid, gap):
+    """Keep what falls on a coarser grid, counted from the start of each bar. `grid` and
+    `hat_grid` take a bar and return ticks; kicks and snares also stay `gap` ticks apart."""
     by_lane = defaultdict(dict)
     for t, lanes in src.items():
+        bar = bars[bar_at(bars, t)]
         for lane, flag in lanes.items():
-            by_lane[lane][t] = flag
+            if (t - bar.start) % (hat_grid if lane == YEL else grid)(bar) == 0:
+                by_lane[lane][t] = flag
     out = defaultdict(dict)
     for lane, hits in by_lane.items():
-        g = hat_grid if lane == YEL else grid
-        ticks = {t for t in hits if t % g == 0}
-        if lane == KICK:
-            ticks = thin(ticks, kick_gap)
-        elif lane == RED:
-            ticks = thin(ticks, snare_gap)
-        for t in ticks:
+        for t in thin(hits, gap) if lane in (KICK, RED) else hits:
             out[t][lane] = hits[t]
-    if unstack_hat:
-        for lanes in out.values():
-            if RED in lanes and YEL in lanes:
-                del lanes[YEL]
+    for lanes in out.values():              # no hi-hat stacked on a snare
+        if RED in lanes and YEL in lanes:
+            del lanes[YEL]
     return out
 
 
-def place_fills(notes, res, bar, every=4):
+def place_fills(notes, res, bars, every=4):
     """One fill per `every` bars, half a bar long, only where the next bar has a
     note near beat one (otherwise there's nothing to activate on)."""
-    if not notes:
-        return []
-    nbars = max(notes) // bar + 1
-    has = lambda b: any(b * bar <= t < (b + 1) * bar for t in notes)
-    lands = lambda b: any(b * bar <= t < b * bar + res // 2 for t in notes)
-    return [(b * bar + bar // 2, bar // 2)
-            for b in range(nbars)
-            if (b + 1) % every == 0 and has(b) and lands(b + 1)]
+    hits = sorted(notes)
+
+    def played(start, end):
+        i = bisect_left(hits, start)
+        return i < len(hits) and hits[i] < end
+
+    return [(b.start + b.length // 2, b.length // 2)
+            for n, (b, after) in enumerate(zip(bars, bars[1:]), start=1)
+            if n % every == 0 and played(b.start, after.start) and played(after.start, after.start + res // 2)]
 
 
-def place_sp(fills, bar, span=4):
+def place_sp(fills, bars, span=4):
+    """A star power phrase before every other fill, `span` bars long."""
     sp = []
     for i, (ftick, _) in enumerate(fills):
-        if i % 2 or ftick - span * bar < 0:
+        b = bar_at(bars, ftick)
+        if i % 2 or b < span:
             continue
-        start = ftick - span * bar
+        start = bars[b - span].start + min(ftick - bars[b].start, bars[b - span].length - 1)
         if any(s <= start < s + l for s, l in sp):
             continue
         sp.append((start, ftick - start))
@@ -171,8 +201,8 @@ def render_chart(meta, res, tempos, sigs, diffs, fills, sp, shift) -> str:
     out.append(f"  Resolution = {res}\n}}")
 
     sync = defaultdict(list)
-    for t, n in sigs:
-        sync[t + shift if t else 0].append(f"TS {n}")
+    for t, beats, unit in sigs:
+        sync[t + shift if t else 0].append(f"TS {beats}" + (f" {unit.bit_length() - 1}" if unit != 4 else ""))
     for t, b in tempos:
         sync[t + shift if t else 0].append(f"B {round(b * 1000)}")
     out.append(block("SyncTrack", sync))
@@ -264,19 +294,19 @@ class ChartResult:
 def midi_summary(midi_path) -> dict:
     """Quick facts used by the GUI to help pick the intro shift."""
     res, events, tempos, sigs = read_midi(midi_path)
-    bpm, beats = tempos[0][1], sigs[0][1]
-    return {"bpm": bpm, "beats_per_bar": beats, "resolution": res,
-            "bar_seconds": beats * 60 / bpm, "tempo_changes": len(tempos)}
+    bpm, (_, beats, unit) = tempos[0][1], sigs[0]
+    quarters = beats * 4 / unit             # tempo counts quarter notes, whatever the signature
+    return {"bpm": bpm, "beats_per_bar": quarters, "signature": (beats, unit), "resolution": res,
+            "bar_seconds": quarters * 60 / bpm, "tempo_changes": len(tempos)}
 
 
-def bars_for_intro(seconds: float, bpm: float, beats_per_bar: int = 4) -> int:
+def bars_for_intro(seconds: float, bpm: float, beats_per_bar: float = 4) -> int:
     """How many whole bars fit before the drums enter."""
     return max(0, round(seconds / (beats_per_bar * 60 / bpm)))
 
 
 def make_chart(midi_path, info: SongInfo, ride="green", shift_bars=0, fill_every=4) -> ChartResult:
     res, events, tempos, sigs = read_midi(midi_path)
-    bar = res * sigs[0][1]
     expert, unmapped = to_lanes(events, build_map(ride))
     warnings = []
     if unmapped:
@@ -284,15 +314,16 @@ def make_chart(midi_path, info: SongInfo, ride="green", shift_bars=0, fill_every
     if not expert:
         warnings.append("No drum notes found - is this a drum MIDI (General MIDI channel 10)?")
 
+    bars = bar_list(sigs, res, max(expert, default=0))
     diffs = [
         ("ExpertDrums", expert),
-        ("HardDrums",   reduce_chart(expert, res // 4, res // 2, res // 2, res // 2, True)),
-        ("MediumDrums", reduce_chart(expert, res // 2, res,      res,      res,      True)),
-        ("EasyDrums",   reduce_chart(expert, res,      res * 2,  res * 2,  res * 2,  True)),
+        ("HardDrums",   reduce_chart(expert, bars, lambda b: res // 4, lambda b: res // 2, res // 2)),
+        ("MediumDrums", reduce_chart(expert, bars, lambda b: res // 2, lambda b: b.pulse, bars[0].pulse)),
+        ("EasyDrums",   reduce_chart(expert, bars, lambda b: b.pulse, lambda b: b.pulse * 2, bars[0].pulse * 2)),
     ]
-    fills = place_fills(expert, res, bar, fill_every)
-    sp = place_sp(fills, bar)
-    shift = shift_bars * bar
+    fills = place_fills(expert, res, bars, fill_every)
+    sp = place_sp(fills, bars)
+    shift = shift_bars * bars[0].length
 
     meta = {"Name": info.name, "Artist": info.artist, "Charter": info.charter,
             "Album": info.album, "Year": info.year, "Offset": 0, "Player2": "bass",
@@ -307,7 +338,7 @@ def make_chart(midi_path, info: SongInfo, ride="green", shift_bars=0, fill_every
     counts.update(fills=len(fills), star_power=len(sp))
     summary = [
         f"{info.name} - {info.artist}",
-        f"{bpm:.2f} BPM start, {len(tempos)} tempo change(s), {sigs[0][1]}/4, resolution {res}",
+        f"{bpm:.2f} BPM start, {len(tempos)} tempo change(s), {sigs[0][1]}/{sigs[0][2]}, resolution {res}",
         f"Intro shift: {shift_bars} bars = {shift} ticks = {shift / (bpm / 60 * res):.3f} s",
         f"{len(fills)} fills, {len(sp)} star power phrases",
     ] + [f"{n:12s} {c:5d} notes" for n, c in counts.items() if n.endswith("Drums")]
