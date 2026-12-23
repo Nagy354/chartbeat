@@ -92,7 +92,7 @@ class App(tk.Tk):
 
         self.intro_var.trace_add("write", lambda *_: self._update_shift_from_intro())
         self.ride_var.trace_add("write", lambda *_: self._draw_chart())
-        drum = lambda lane, radius: self.ui.rounded(14, radius, GEMS[lane], PALETTE["field"], cut=True)
+        drum = lambda lane, radius: self.ui.rounded(14, radius, GEMS[lane], PALETTE["field"])
         self._gems = {(lane, cymbal): drum(lane, 7 if cymbal else 3.5) for lane in LANES for cymbal in (True, False)}
         self._build()
         self.after(100, self._drain_queue)

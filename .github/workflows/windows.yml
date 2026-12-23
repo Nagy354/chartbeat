@@ -21,7 +21,7 @@ jobs:
       - name: Tests (converter + GUI smoke test)
         run: python -m pytest -v
       - name: Smoothness (resizes and drags the real window)
-        run: python tests/smoothness.py
+        run: python tests/smoothness.py --strict
       - name: Build Chartbeat.exe
         run: python -m PyInstaller --onefile --windowed --icon assets/icon.ico --name Chartbeat chartbeat_gui.py
       - name: Open the finished .exe and take a picture of it
