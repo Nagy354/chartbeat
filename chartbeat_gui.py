@@ -67,6 +67,7 @@ class App(tk.Tk):
         self._queue: "queue.Queue[tuple]" = queue.Queue()
         self._worker: threading.Thread | None = None
         self._summary: dict | None = None
+        self._drawn_width = 0
         self._midi: tuple | None = None     # (resolution, events, beats per bar) for the preview
 
         cfg = load_config()
@@ -130,7 +131,7 @@ class App(tk.Tk):
         self.chart_bar = ttk.Scrollbar(box, orient="horizontal", command=self.chart.xview)
         self.chart.configure(xscrollcommand=self._chart_moved)
         self.chart_bar.grid(row=2, column=0, columnspan=2, sticky="ew")
-        self.chart.bind("<Configure>", lambda _e: self._draw_chart())
+        self.chart.bind("<Configure>", self._chart_resized)
         self.chart.bind("<Button-1>", self._chart_press)
         self.chart.bind("<B1-Motion>", lambda e: self.chart.scan_dragto(e.x, 0, gain=1))
         self.chart.bind("<MouseWheel>", lambda e: self.chart.xview_scroll(-e.delta, "units"))
@@ -210,6 +211,11 @@ class App(tk.Tk):
         self.status.configure(foreground=PALETTE[colour])
 
     # ------------------------------------------------------- chart preview
+    def _chart_resized(self, event) -> None:
+        """Only redraw when the drawing is narrower than its new space."""
+        if not self._midi or event.width > self._drawn_width:
+            self._draw_chart()
+
     def _chart_moved(self, first: str, last: str) -> None:
         self.chart_bar.set(first, last)
         self.chart_bar.state(["disabled" if float(last) - float(first) >= .999 else "!disabled"])
@@ -254,6 +260,7 @@ class App(tk.Tk):
                               font=ui.font(11), fill=PALETTE["dim"])
         for i in range(5):
             c.create_line(0, top + i * lane, end, top + i * lane, fill=grid)
+        self._drawn_width = end
         half = s(2)
         for tick, lanes in notes.items():
             if core.KICK in lanes:
